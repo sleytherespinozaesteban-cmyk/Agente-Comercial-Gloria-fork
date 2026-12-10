@@ -121,7 +121,7 @@ Fuente: «Agente de Finanzas: mapa del área, interacciones y flujos» (GE703, 8
   - ANTICIPO: 40 % hoy y 60 % contra la última entrega.
   - CREDITO: vence a los días de plazo (30 por defecto).
 
-  Con la promesa renegociada v2, las fechas se desplazan lo mismo que se movió la entrega. La compuerta financiera existe y está apagada por defecto.
+  Con la promesa renegociada v2, las fechas se desplazan lo mismo que se movió la entrega. La compuerta financiera está apagada por defecto; encendida (`compuerta_financiera`), `despachar` rechaza el pedido hasta que `pago_previo` acredite el contado o el anticipo (Fase 3).
 - **FIN-04 · Facturación (N3/N4).** Solo se factura lo entregado con POD (nombre y hora) y nunca más de `entregado − facturado`. Cada línea lleva precio de lista, descuento aprobado e IGV 18 %.
   - Numera FAC-00N, crea la CxC con su vencimiento y emite FACTURA_EMITIDA (aviso a Comercial).
   - Sin POD o con un exceso, bloquea y deja alerta. `control_facturacion` alerta entregas sin factura por más de 24 h.
@@ -183,7 +183,7 @@ Además, la Jefatura:
 - **Entrada:** CONSULTA_CREDITO, SOLICITUD_CREDITO, PEDIDO_CONFIRMADO, DESCUENTO_APROBADO, PROMESA_V2, PREPARACION_CON_FALTANTE, ENTREGA_ACEPTADA, DEVOLUCION_O_MERMA, ABONO_RECIBIDO.
 - **Salida:** FACTURA_EMITIDA, ESCALAMIENTO_FINANZAS.
 - **Internos:** DECISION_FINANZAS, ALERTA_FINANZAS, DECISION_JEFATURA_FINANZAS, PARAMETRO_AJUSTADO, DECISION_REVERTIDA.
-- **Solo declarados:** MORA_DETECTADA, ALERTA_CAJA, PROMESA_PAGO, FACTURA_PROVEEDOR, RECEPCION_ACEPTADA, SOLICITUD_GASTO. Registrarlos hoy da error a propósito, para no simular fases futuras.
+- **Declarados:** ninguno. Con la Fase 3 todos los eventos del catálogo se procesan.
 
 Cada evento queda en `bitacora_eventos` (solo altas) con agente, rol, actor, hora, ID de pedido o documento, nivel y regla aplicada.
 
@@ -221,7 +221,7 @@ Cada evento queda en `bitacora_eventos` (solo altas) con agente, rol, actor, hor
   - **Alerta:** bajo la caja mínima emite ALERTA_CAJA, una sola vez por fecha.
   - **Explicación:** muestra qué evento movió qué importe frente a la proyección anterior.
   - **Saldo inicial:** el último extracto con saldo final, o el que se indique.
-  - **Egresos:** todavía no hay; llegan con la Fase 3 (FIN-10 y FIN-11).
+  - **Egresos:** las CxP aprobadas con saldo salen en su vencimiento (Fase 3, FIN-10 y FIN-11).
 
 **Parámetros nuevos** (por confirmar; la Jefatura los ajusta):
 
@@ -235,6 +235,59 @@ Cada evento queda en `bitacora_eventos` (solo altas) con agente, rol, actor, hor
 
 Siguen vigentes `dias_mora_suspension` = 30, `prorroga_max_dias` = 15 y `ajuste_bancario_max` = S/ 10.
 
-**Eventos activados:** PROMESA_PAGO, MORA_DETECTADA, ALERTA_CAJA, RECORDATORIO_COBRO y EXTRACTO_BANCARIO. Quedan solo declarados los de la Fase 3: FACTURA_PROVEEDOR, RECEPCION_ACEPTADA y SOLICITUD_GASTO.
+**Eventos activados:** PROMESA_PAGO, MORA_DETECTADA, ALERTA_CAJA, RECORDATORIO_COBRO y EXTRACTO_BANCARIO. Los de la Fase 3 (FACTURA_PROVEEDOR, RECEPCION_ACEPTADA, SOLICITUD_GASTO) se activan en la sección 11.
 
 **Pruebas:** `tests/fin_cartera.test.js` y `tests/fin_banco_caja.test.js`, con los ejemplos de S13 (FV de S/ 900 que queda en S/ 300 con 1 día vencido; banco S/ 62 000 frente a ERP S/ 62 360) y el de S14 (pago el día 45, que mueve la proyección y no la contabilidad).
+
+## 11. Agente de Finanzas · Fase 3 (FIN-10, 11, 13, 14, 15 y complementos)
+
+**Requisito:** ejecutar `sql/09_finanzas_fase3.sql` después de `08`. Crea `public.demo_fin3_configurar(uuid)`, que incluye la Fase 2 y agrega `proveedores`, `ordenes_compra`, `recepciones_compra`, `facturas_proveedor`, `cuentas_por_pagar`, `lotes_pago`, `pagos_proveedor`, `solicitudes_gasto`, `asientos` y `cierres_periodo`. Es idempotente. Si no se ejecuta, la aplicación sigue funcionando con la Fase 2 (el panel avisa y no hay egresos).
+
+### Archivos nuevos y modificados
+| Archivo | Rol |
+|---|---|
+| `lib/finanzas-egresos.js` | Reglas puras de FIN-10, FIN-11, FIN-15 y de la revisión periódica de líneas. |
+| `lib/finanzas-contable.js` | Reglas puras de FIN-13 (asientos, mayor, cierre) y de FIN-14 (márgenes, tiempos, puentes de variación). |
+| `lib/finanzas-fase3.js` | Acciones de la Fase 3 (repo inyectado, sin IA ni SQL). |
+| `lib/finanzas-fase2.js` | `abrirCaso` se exporta; la proyección de caja suma los egresos. |
+| `lib/finanzas.js`, `lib/recorrido.js` | La Jefatura decide los casos de Fase 3; `despachar` aplica la compuerta financiera. |
+| `lib/recorrido-db.js`, `lib/db.js`, `api/finanzas.js`, `public/finanzas-ui.js`, `public/app.js` | Tablas, repo PostgreSQL, API y panel. |
+
+### Flujos
+- **FIN-10 · Cuentas por pagar (N3/N4).** Orden de compra (Planeamiento o Mantenimiento) → recepción aceptada de Almacén → factura del proveedor. Cotejo a tres vías en precio y cantidad, con tolerancia (`cotejo_tolerancia_cantidad` y `cotejo_tolerancia_precio_pct`, cero por defecto como en S13) y control de duplicados.
+  - Conforme: se aprueba y nace la CxP (con IGV 18 %).
+  - Fuera de tolerancia: la factura queda en INCIDENCIA, bloqueada fuera de la propuesta de pago, y el agente pide la corrección al proveedor. La factura corregida (`reemplaza`) cierra el caso. Ejemplo S13: 100 facturadas − 90 recibidas = 10 cajas = S/ 280 sin IGV; con 90 válidas quedan S/ 2 520 (S/ 2 973,60 con IGV).
+  - Aprobar la diferencia tal cual solo lo decide la Jefatura (`aprobar_diferencia`).
+- **FIN-11 · Pagos (N2/N4).** `proponer_lote` arma el lote con las CxP vencidas o por vencer (`pago_ventana_dias`). El agente autoriza hasta `lote_pago_max`, solo facturas aprobadas, con caja suficiente (`caja_minima`) y proveedor verificado, y emite PAGO_AUTORIZADO. Escalan: sobre el tope, proveedor nuevo, cambio de cuenta bancaria, caja insuficiente o desconocida. Cuando el banco ejecuta, `aplicar_pago` baja la CxP; el cargo se concilia con FIN-07 (una línea del extracto por pago).
+  - La Jefatura, al aprobar un lote escalado, deja verificado al proveedor y su cuenta.
+- **FIN-15 · Gastos (N2/N4).** Hasta `gasto_max` el agente aprueba y emite la OC; sobre el tope escala. La Jefatura aprueba (nace la OC) o rechaza.
+- **FIN-13 · Asientos y cierre (N3/N4).** `contabilizar` genera un asiento por documento (VENTA con costo de ventas, COBRO, NOTA_CREDITO, su reversa si se anula, COMPRA y PAGO_PROVEEDOR). Cada asiento cuadra al céntimo y es idempotente. `preparar_cierre` concilia los auxiliares de CxC y CxP con las cuentas 12 y 42 del mayor, revisa documentos sin contabilizar y casos abiertos, y calcula el estado de resultados y el flujo de efectivo del periodo. **Lo firma una persona** (`firmar_cierre`); un periodo cerrado no admite asientos nuevos (quedan bloqueados con alerta).
+  - Cuentas: 10, 12, 21, 69 y 70 son las de S14. Las cuentas 40 (IGV), 42 (CxP) y 60 (compras) son una adición del documento y deben verificarse con el curso.
+- **FIN-14 · Indicadores (N1/N3).** `indicadores` calcula días de cobro frente al plazo, antigüedad, días de la constancia a la factura, alertas sin factura, tiempo de resolución de casos, margen realizado por factura frente al mínimo del producto y lo por pagar. `analisis_variacion` reproduce los puentes de S14: utilidad bruta (volumen frente a margen, Ferreycorp) y flujo operativo (Alicorp), también sobre dos periodos contabilizados. Las cifras salen de reglas; no hay IA.
+- **FIN-12 · Caja con egresos.** La proyección resta las CxP aprobadas con saldo en su vencimiento.
+- **FIN-02 · Revisión periódica (`revisar_lineas`).** Cada `revision_linea_dias` (90) el agente ofrece +`ampliacion_max_pct` a quien tenga `revision_min_facturas` facturas pagadas sin pagos tardíos, sin facturas vencidas y uso de la línea de al menos `revision_uso_min_pct`. Es una oferta: el cliente debe aceptar y la línea nunca se reduce.
+- **FIN-03 · Compuerta financiera.** Con `compuerta_financiera` activa, `despachar` rechaza el pedido mientras el contado o el anticipo no estén acreditados. `pago_previo` registra el abono, marca el cobro como PAGADO y libera el pedido. A crédito nunca aplica.
+
+### Parámetros nuevos (por confirmar; la Jefatura los ajusta)
+| Parámetro | Valor |
+|---|---|
+| `cotejo_tolerancia_cantidad` / `cotejo_tolerancia_precio_pct` | 0 / 0 (S13) |
+| `pago_ventana_dias` | 7 |
+| `revision_linea_dias` / `revision_min_facturas` / `revision_uso_min_pct` | 90 / 3 / 80 |
+
+Ya existían y ahora se usan: `lote_pago_max` (S/ 20 000), `gasto_max` (S/ 1 000), `caja_minima`.
+
+### Eventos activados
+FACTURA_PROVEEDOR, RECEPCION_ACEPTADA, SOLICITUD_GASTO, ORDEN_COMPRA, PAGO_AUTORIZADO, ASIENTO_REGISTRADO y CIERRE_PERIODO.
+
+### Demostración de la Semana 15
+El botón «Caso demo de egresos (S13)» del panel de la Jefatura de Finanzas recorre el caso: incidencia de 10 cajas, factura corregida y aprobada, y pago escalado por proveedor nuevo. Luego: la Jefatura aprueba el lote → «Aplicar pago del banco» → «Contabilizar» → «Preparar cierre» → «Firmar cierre».
+
+### Pendiente (fuera de esta fase)
+- La promesa de pago por el chat (el Agente Comercial interpreta «pago el día 45»): hoy entra por `promesa_pago` de la API.
+- La solicitud de crédito desde el chat (mejora A2) y el envío real de los recordatorios al cliente: hoy quedan como evento RECORDATORIO_COBRO.
+- OTIF y fill rate cruzados con la facturación en FIN-14.
+- Impuestos distintos del IGV (detracciones, retenciones), planillas, deuda financiera y presupuesto.
+
+### Pruebas
+`tests/fin_egresos.test.js` (FIN-10, 11, 15 y su efecto en FIN-12 y FIN-07, con el ejemplo de S13) y `tests/fin_contable.test.js` (FIN-13, 14, la revisión periódica y la compuerta; con los números de Ferreycorp y Alicorp de S14).

@@ -1,11 +1,14 @@
 // Repositorio en memoria para probar el recorrido sin base de datos. Imita lo que garantiza PostgreSQL en sql/06:
 // la promesa original no se puede reescribir y la bitácora solo admite altas.
 const TABLAS=['promesas_entrega','preparaciones','solicitudes_cambio_entrega','guias_remision','recepciones','facturas','cuentas_por_cobrar','cobros','conciliaciones','bitacora_eventos','liberaciones_calidad',
-  'notas_credito','casos_finanzas','abonos','condiciones_facturacion','pagos','promesas_pago','prorrogas','extractos_bancarios','proyecciones_caja'];
+  'notas_credito','casos_finanzas','abonos','condiciones_facturacion','pagos','promesas_pago','prorrogas','extractos_bancarios','proyecciones_caja',
+  'proveedores','ordenes_compra','recepciones_compra','facturas_proveedor','cuentas_por_pagar','lotes_pago','pagos_proveedor','solicitudes_gasto','asientos','cierres_periodo'];
 const clonar=x=>JSON.parse(JSON.stringify(x));
 const valido=(r,fecha)=>(r.calidad||'LIBERADO')==='LIBERADO'&&(!r.vence||!fecha||r.vence>fecha);
 
-export function repoMemoria({pedido,reservado=[],produccion:asignada=[],clientes=[],historial={}}){
+// costos: costo por caja y margen mínimo por producto (productos.costo y productos.margen_minimo en PostgreSQL).
+const COSTOS={'PRD-001':{costo:42,margen_minimo:15},'PRD-002':{costo:40,margen_minimo:15},'PRD-003':{costo:44,margen_minimo:25}};
+export function repoMemoria({pedido,reservado=[],produccion:asignada=[],clientes=[],historial={},costos=COSTOS}){
   // La producción nace CONDICIONAL (pendiente de Calidad); solo la LIBERADA puede prepararse y despacharse.
   const produccion=asignada.map(p=>({id_asignacion:'ASIG-'+p.id_producto,id_plan:'PLAN-'+p.id_producto,estado:'CONDICIONAL',...p}));
   const t=Object.fromEntries(TABLAS.map(n=>[n,[]]));
@@ -59,8 +62,17 @@ export function repoMemoria({pedido,reservado=[],produccion:asignada=[],clientes
     },
     async clientesSuspendidos(){return clonar(clientes.filter(c=>c.credito_suspendido).map(c=>({id_cliente:c.id_cliente})));},
     async suspenderCredito(id,susp,motivo){const c=clientes.find(x=>x.id_cliente===id);if(c){c.credito_suspendido=susp;c.motivo_suspension=motivo;}},
-    async movimientosErp(){return clonar(t.cobros.map(b=>{const ab=t.abonos.find(x=>x.id_cxc===b.id_cxc&&x.monto===b.monto&&x.fecha===b.fecha);
-      const f=t.facturas.find(x=>x.id===t.cuentas_por_cobrar.find(c=>c.id===b.id_cxc)?.id_factura);return {id:b.id,referencia:ab?.referencia||f?.numero||'',monto:b.monto,fecha:b.fecha};}));},
+    async movimientosErp(){
+      const cobros=t.cobros.map(b=>{const ab=t.abonos.find(x=>x.id_cxc===b.id_cxc&&x.monto===b.monto&&x.fecha===b.fecha);
+        const f=t.facturas.find(x=>x.id===t.cuentas_por_cobrar.find(c=>c.id===b.id_cxc)?.id_factura);return {id:b.id,referencia:ab?.referencia||f?.numero||'',monto:b.monto,fecha:b.fecha};});
+      const previos=t.abonos.filter(x=>!x.id_cxc&&x.id_pedido&&x.estado==='APLICADO').map(x=>({id:x.id,referencia:x.referencia||'ABONO-'+x.id,monto:x.monto,fecha:x.fecha}));
+      const pagos=t.pagos_proveedor.map(p=>({id:p.id,referencia:p.referencia_banco||p.numero,monto:-p.monto,fecha:p.fecha}));
+      return clonar([...cobros,...previos,...pagos]);
+    },
+    // ---- Fase 3 (sql/09_finanzas_fase3.sql) ----
+    async costos(){return clonar(costos);},
+    async clientesConLinea(){return clonar(clientes.filter(c=>Number(c.linea_credito)>0).map(c=>({id_cliente:c.id_cliente})));},
+    async solicitudesDeCliente(id){return clonar(this.solicitudes.filter(s=>s.id_cliente===id));},
     async cobrosEsperados(){return clonar([{id_pedido:pedido.id_pedido,total:pedido.total,facturado:t.facturas.reduce((x,f)=>x+Number(f.total),0),pagos:t.pagos}].filter(x=>x.pagos.length));},
     async solicitudesEscaladas(){return clonar(this.solicitudes.filter(s=>s.estado==='ESCALADA_JEFATURA_FINANZAS'));},
     async insertar(tabla,fila){const f=clonar({id:`${tabla}-${++n}`,creado_en:new Date(Date.now()+n).toISOString(),...fila});

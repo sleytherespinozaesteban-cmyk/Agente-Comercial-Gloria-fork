@@ -1,6 +1,6 @@
 const $ = (sel,root=document) => root.querySelector(sel);
 const $$ = (sel,root=document) => [...root.querySelectorAll(sel)];
-import {panelJefaturaFinanzas,accionFinanzas,accionFinanzasFase2} from './finanzas-ui.js';
+import {panelJefaturaFinanzas,accionFinanzas,accionFinanzasFase2,accionFinanzasFase3} from './finanzas-ui.js';
 import {nombresProducto,sinPedido,panelSeguimiento,mensajeCambioEntrega,vistaAlmacen,vistaTransporte,vistaMantenimiento,vistaFinanzas,vistaEvidencia,cambioEntregaJefatura,documento,trackerCliente,vistaSeguimientoPersonal} from './recorrido-ui.js?v=pc4';
 const ESCENARIO=new URLSearchParams(location.search).get('escenario');
 const ES_CASO_PC4=ESCENARIO==='pc4';
@@ -312,7 +312,7 @@ function staffView(rol){const fin=rol==='finanzas',arr=app.staff[rol];return `${
   <div class="toolbar" style="margin-top:13px">${button('Actualizar solicitudes',`data-actualizar-staff="${rol}"`,'secondary')}</div>
   <h2 class="section-title">Solicitudes recibidas</h2>
   ${!arr.length?'<div class="card empty">No hay solicitudes cargadas o pendientes. Pulsa «Actualizar solicitudes» para revisar.</div>':arr.map(s=>renderSolicitud(s,rol)).join('')}
-  ${fin?panelJefaturaFinanzas(app.panelFinanzas,app.finanzasFase2):''}
+  ${fin?panelJefaturaFinanzas(app.panelFinanzas,app.finanzasFase2,app.finanzasFase3):''}
   ${rol==='jefatura'&&app.recorrido?cambioEntregaJefatura(app.recorrido,hUI,nombresProducto(app.datos.productos)):''}`;}
 function renderSolicitud(s,rol){const fin=rol==='finanzas';const pending=fin?['ESCALADA_JEFATURA_FINANZAS','PENDIENTE_FINANZAS'].includes(s.estado):s.estado==='PENDIENTE_JEFATURA';return `<article class="card staff-card" data-staff-card="${esc(s.id_solicitud)}"><div class="staff-meta"><strong>${esc(s.razon_social)}</strong>${badge(s.estado,pending?'warn':s.estado==='OFERTADO'||s.estado==='ACEPTADA_CLIENTE'?'success':'neutral')}</div>
   <p>${fin?`Solicitó crédito: <strong>${money(s.monto_solicitado)}</strong> · ${s.plazo_solicitado} días. Línea actual: ${money(s.linea_credito)}.${s.responsable?` Decide: ${esc(s.responsable)}.`:''}${s.regla?` <span class="footnote">${esc(s.regla)}</span>`:''}`:`Descuento solicitado: <strong>${s.solicitado_pct}%</strong> · ${esc(s.producto_nombre)} · ${s.cantidad} cajas. Margen mínimo: ${s.margen_minimo}%.`}</p>
@@ -390,6 +390,7 @@ document.addEventListener('click',e=>{const el=e.target.closest('button');if(!el
   if(el.dataset.confirmar!==undefined)return run(()=>action('confirmar_pedido',{id_cotizacion:app.cotizacionId}));
   if(el.dataset.responderDesc!==undefined)return run(()=>action('responder_descuento',{id_solicitud:el.dataset.responderDesc,aceptar:el.dataset.acepta==='true'}));
   if(el.dataset.responderCredit!==undefined)return run(()=>action('responder_credito',{id_solicitud:el.dataset.responderCredit,aceptar:el.dataset.acepta==='true'}));
+  {const f3=accionFinanzasFase3(el);if(f3)return run(async()=>{const r=await api('/api/finanzas',{method:'POST',body:f3.body});app.panelFinanzas=r.panel;app.finanzasFase3={tipo:f3.tipo,r:r.resultado};toast('Registrado en la bitácora.');render();});}
   {const f2=accionFinanzasFase2(el);if(f2)return run(async()=>{const r=await api('/api/finanzas',{method:'POST',body:f2.body});app.panelFinanzas=r.panel;app.finanzasFase2={tipo:f2.tipo,r:r.resultado};toast('Registrado en la bitácora.');render();});}
   {const fin=accionFinanzas(el);if(fin)return run(async()=>{const r=await api('/api/finanzas',{method:'POST',body:fin});app.panelFinanzas=r.panel;toast('Registrado en la bitácora.');await cargarStaff('finanzas');});}
   if(el.dataset.staffDecision!==undefined)return run(async()=>{const rol=el.dataset.rol,c=el.closest('[data-staff-card]');const val=key=>c.querySelector(`[data-value="${key}"]`)?.value;const body={rol,id_solicitud:el.dataset.id,decision:el.dataset.staffDecision,comentario:val('comentario')||''};if(rol==='finanzas'){body.monto=Number(val('monto'));body.plazo_dias=Number(val('plazo'));}else body.porcentaje=Number(val('pct'));const r=await api('/api/gestion',{method:'POST',body});toast(r.resultado.mensaje);await cargarStaff(rol);await cargar({silencioso:true});});

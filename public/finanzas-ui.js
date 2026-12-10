@@ -3,7 +3,7 @@
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fecha=v=>v?String(v).replace('T',' ').slice(0,16):'';
 
-export function panelJefaturaFinanzas(panel,ultimo=null){
+export function panelJefaturaFinanzas(panel,ultimo=null,ultimo3=null){
   if(!panel)return '<div class="card empty">Pulsa «Actualizar solicitudes» para cargar los casos de la Jefatura de Finanzas.</div>';
   const abiertos=panel.casos.filter(c=>c.estado!=='RESUELTA'),cerrados=panel.casos.filter(c=>c.estado==='RESUELTA');
   const caso=c=>`<article class="card staff-card"><div class="staff-meta"><strong>${esc(c.tipo)}</strong><span class="badge ${c.estado==='RESUELTA'?'success':'warn'}">${esc(c.estado)}</span></div>
@@ -18,7 +18,7 @@ export function panelJefaturaFinanzas(panel,ultimo=null){
       :`<input data-fin-param="${esc(p.clave)}" type="number" min="0" step="any" value="${esc(p.valor)}" style="width:110px"/>`}
       ${p.ajustado?`<span class="footnote">(defecto ${esc(p.defecto)})</span>`:''}</td><td><button class="btn secondary" data-fin-guardar="${esc(p.clave)}">Guardar</button></td></tr>`;
   const ev=e=>`<tr><td>${fecha(e.creado_en)}</td><td>${esc(e.evento)}</td><td>${esc(e.actor)}</td><td>${esc(e.accion)}</td><td class="footnote">${esc(e.detalle?.regla||'')}</td><td>${e.evento==='DECISION_FINANZAS'&&/^Emitió NC-/.test(e.accion)?`<button class="btn outline" data-fin-revertir="NOTA_CREDITO" data-id="${esc(e.id_documento)}" data-pedido="${esc(e.id_pedido)}">Revertir</button>`:''}</td></tr>`;
-  return `${fase2(ultimo)}<h2 class="section-title">Casos escalados por el Agente de Finanzas (${abiertos.length} abiertos)</h2>
+  return `${fase2(ultimo)}${fase3(panel.egresos,ultimo3)}<h2 class="section-title">Casos escalados por el Agente de Finanzas (${abiertos.length} abiertos)</h2>
     ${abiertos.length?abiertos.map(caso).join(''):'<div class="card empty">No hay casos fuera de la facultad del agente.</div>'}
     <div class="toolbar"><button class="btn secondary" data-fin-abonos>Revisar abonos sin identificar</button></div>
     <h2 class="section-title">Topes de facultad y decisiones abiertas</h2>
@@ -49,7 +49,7 @@ function fase2(u){
     <table class="table"><tr>${Object.keys(t).map(k=>`<th>${esc(k)}</th>`).join('')}</tr><tr>${Object.values(t).map(v=>`<td>${soles(v.saldo)} (${v.cuentas})</td>`).join('')}</tr></table>
     <p class="footnote">Recordatorios: ${u.r.recordatorios.length} · Mora: ${u.r.mora.map(m=>`${esc(m.id_cliente)} ${esc(m.accion)} (${m.dias_mora} d)`).join(', ')||'sin cambios'}</p>`;}
   if(u.tipo==='caja')cuerpo=`<p>Saldo inicial ${soles(u.r.saldo_inicial)} (${esc(u.r.origen_saldo_inicial)}) → ${soles(u.r.saldo_final)} al ${esc(u.r.hasta)}${u.r.alerta?` · <strong>⚠ ${esc(u.r.alerta.motivo)}</strong>`:''}</p>
-    <table class="table"><tr><th>Fecha</th><th>Entradas</th><th>Saldo</th><th>Origen</th></tr>${u.r.dias.map(d=>`<tr><td>${esc(d.fecha)}</td><td>${soles(d.entradas)}</td><td>${soles(d.saldo)}</td><td class="footnote">${d.movimientos.map(m=>esc(m.origen)).join(' · ')}</td></tr>`).join('')}</table>
+    <table class="table"><tr><th>Fecha</th><th>Entradas</th><th>Salidas</th><th>Saldo</th><th>Origen</th></tr>${u.r.dias.map(d=>`<tr><td>${esc(d.fecha)}</td><td>${soles(d.entradas)}</td><td>${soles(d.salidas)}</td><td>${soles(d.saldo)}</td><td class="footnote">${d.movimientos.map(m=>esc(m.origen)).join(' · ')}</td></tr>`).join('')}</table>
     <p class="footnote">${esc(u.r.nota)}</p>`;
   if(u.tipo==='banco')cuerpo=`<p>Banco ${soles(u.r.total_banco)} · ERP ${soles(u.r.total_erp)} · diferencia ${soles(u.r.diferencia)} · control ${soles(u.r.control)}</p>
     <table class="table"><tr><th>Clase</th><th>Partidas</th><th>Puente</th></tr>${Object.keys(u.r.conteo).map(k=>`<tr><td>${esc(k)}</td><td>${u.r.conteo[k]}</td><td>${soles(u.r.puente[k])}</td></tr>`).join('')}</table>`;
@@ -60,5 +60,45 @@ export function accionFinanzasFase2(el){
   if(el.dataset.finCaja!==undefined){const s=prompt('Saldo de caja inicial (vacío = último extracto)','');if(s===null)return null;return {tipo:'caja',body:{accion:'proyectar_caja',saldo_inicial:s}};}
   if(el.dataset.finExtracto!==undefined){const t=prompt('Pega el extracto como JSON: [{"referencia":"OP-1","monto":600,"fecha":"2026-12-07"}]');if(!t)return null;
     let lineas;try{lineas=JSON.parse(t);}catch{alert('El JSON no es válido.');return null;}return {tipo:'banco',body:{accion:'conciliar_extracto',lineas,referencia:'EXT-'+new Date().toISOString().slice(0,10)}};}
+  return null;
+}
+
+// Fase 3: egresos (FIN-10, 11, 15), contabilidad y cierre (FIN-13), indicadores (FIN-14) y revisión de líneas (FIN-02).
+// Solo presenta lo que calculó el agente: no calcula importes. `egresos` es null si sql/09 aún no se ejecutó.
+function fase3(e,u){
+  const botones=`<div class="toolbar"><button class="btn secondary" data-fin3="demo">Caso demo de egresos (S13)</button><button class="btn secondary" data-fin3="lote">Proponer lote de pago</button>
+    <button class="btn secondary" data-fin3="contabilizar">Contabilizar</button><button class="btn secondary" data-fin3="cierre">Preparar cierre</button>
+    <button class="btn secondary" data-fin3="indicadores">Indicadores</button><button class="btn secondary" data-fin3="lineas">Revisar líneas de crédito</button></div>`;
+  if(!e)return `<h2 class="section-title">Egresos, contabilidad e indicadores</h2><div class="card empty">Ejecuta sql/09_finanzas_fase3.sql para activar la Fase 3.</div>`;
+  const prov=id=>e.proveedores.find(p=>p.id===id)?.razon_social||'—';
+  const cxp=e.cxp.filter(c=>Number(c.saldo)>0),inc=e.facturas.filter(f=>f.estado==='INCIDENCIA');
+  const lotes=e.lotes.filter(l=>l.estado==='AUTORIZADO'),cierres=e.cierres.filter(c=>c.estado==='PREPARADO');
+  const tabla=(cab,filas)=>filas.length?`<table class="table"><tr>${cab.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${filas.join('')}</table>`:'<p class="footnote">Sin registros.</p>';
+  let r='';
+  if(u?.tipo==='indicadores'){const x=u.r;r=`<p>DSO ${x.cobranza.dso??'—'} d · cobro promedio ${x.cobranza.dias_cobro_promedio??'—'} d · de la constancia a la factura ${x.facturacion.dias_constancia_a_factura??'—'} d · casos abiertos ${x.respuesta.casos_abiertos} · líneas bajo el margen mínimo ${x.margen.bajo_minimo} · por pagar ${soles(x.pagar.cxp_total)} (vencido ${soles(x.pagar.cxp_vencido)})</p><p class="footnote">${esc(x.nota)}</p>`;}
+  if(u?.tipo==='cierre'){const x=u.r;r=`<p><strong>Cierre ${esc(x.periodo)}:</strong> ${x.evaluacion.puede_firmarse?'listo para la firma':esc(x.evaluacion.motivos.join(' '))} · ventas ${soles(x.estados.resultados.ventas)} · utilidad bruta ${soles(x.estados.resultados.utilidad_bruta)} · flujo operativo ${soles(x.estados.flujo_efectivo.flujo_operativo)}</p>
+    ${tabla(['Cuenta','Mayor','Auxiliar','Diferencia'],x.auxiliares.filas.map(f=>`<tr><td>${esc(f.cuenta)} ${esc(f.nombre)}</td><td>${soles(f.mayor)}</td><td>${soles(f.auxiliar)}</td><td>${soles(f.diferencia)}</td></tr>`))}`;}
+  if(u?.tipo==='contabilizar')r=`<p>Asientos nuevos: ${u.r.creados} ${Object.entries(u.r.por_tipo).map(([k,v])=>`${esc(k)} ${v}`).join(' · ')} · bloqueados por periodo cerrado: ${u.r.bloqueados.length}</p>`;
+  if(u?.tipo==='lote')r=`<p>${u.r.lote?`Autorizó el lote ${esc(u.r.lote.numero)} por ${soles(u.r.lote.total)}.`:'Nada que el agente pueda autorizar solo.'} ${u.r.caso?`Escaló a la Jefatura: ${esc(u.r.caso.motivo)}`:''}</p>`;
+  if(u?.tipo==='lineas')r=`<p>Ofertas de aumento: ${u.r.ofertas.length} · sin cambio: ${u.r.sin_cambio.length}</p>`;
+  if(u?.tipo==='demo')r=`<p>OC ${esc(u.r.oc)}: incidencia de ${soles(u.r.incidencia.importe_diferencia)} sin IGV; corregida y aprobada (CxP ${soles(u.r.cxp?.monto)}). ${esc(u.r.siguiente)}</p>`;
+  return `<h2 class="section-title">Egresos, contabilidad e indicadores</h2>${botones}${r?`<div class="card">${r}</div>`:''}
+    <div class="card"><strong>Cuentas por pagar (${cxp.length})</strong>${tabla(['Factura','Proveedor','Saldo','Vence','Estado'],cxp.map(c=>`<tr><td>${esc(c.numero)}</td><td>${esc(prov(c.id_proveedor))}</td><td>${soles(c.saldo)}</td><td>${esc(String(c.vencimiento).slice(0,10))}</td><td>${esc(c.estado)}</td></tr>`))}
+    <strong>Facturas de proveedor en incidencia (${inc.length})</strong>${tabla(['Factura','Proveedor','Diferencia sin IGV','Motivo'],inc.map(f=>`<tr><td>${esc(f.numero)}</td><td>${esc(prov(f.id_proveedor))}</td><td>${soles(f.cotejo?.importe_diferencia)}</td><td class="footnote">${esc((f.cotejo?.diferencias||[]).map(d=>d.detalle).join('; '))}</td></tr>`))}
+    <strong>Lotes de pago autorizados por aplicar (${lotes.length})</strong>${tabla(['Lote','Total','Autorizó',''],lotes.map(l=>`<tr><td>${esc(l.numero)}</td><td>${soles(l.total)}</td><td>${esc(l.autorizado_por)}</td><td><button class="btn secondary" data-fin3="aplicar" data-id="${esc(l.id)}">Aplicar pago del banco</button></td></tr>`))}
+    <strong>Cierres preparados (${cierres.length})</strong>${tabla(['Periodo','Preparó',''],cierres.map(c=>`<tr><td>${esc(c.periodo)}</td><td>${esc(c.preparado_por)}</td><td><button class="btn primary" data-fin3="firmar" data-id="${esc(c.id)}">Firmar cierre</button></td></tr>`))}
+    <strong>Últimos asientos</strong>${tabla(['Fecha','Tipo','Glosa'],e.asientos.slice(0,8).map(a=>`<tr><td>${esc(String(a.fecha).slice(0,10))}</td><td>${esc(a.tipo)}</td><td class="footnote">${esc(a.glosa)}</td></tr>`))}</div>`;
+}
+export function accionFinanzasFase3(el){
+  const k=el.dataset.fin3;
+  if(k===undefined)return null;
+  if(k==='demo')return {tipo:'demo',body:{accion:'caso_demo_egresos'}};
+  if(k==='lote'){const c=prompt('Caja disponible (S/). Vacío = último extracto','');if(c===null)return null;return {tipo:'lote',body:{accion:'proponer_lote',caja_disponible:c}};}
+  if(k==='contabilizar')return {tipo:'contabilizar',body:{accion:'contabilizar'}};
+  if(k==='cierre'){const p=prompt('Periodo a cerrar (AAAA-MM)',new Date().toISOString().slice(0,7));if(!p)return null;return {tipo:'cierre',body:{accion:'preparar_cierre',periodo:p}};}
+  if(k==='indicadores')return {tipo:'indicadores',body:{accion:'indicadores'}};
+  if(k==='lineas')return {tipo:'lineas',body:{accion:'revisar_lineas'}};
+  if(k==='aplicar'){const ref=prompt('Referencia del banco (línea del extracto)','');if(ref===null)return null;return {tipo:'aplicar',body:{accion:'aplicar_pago',id_lote:el.dataset.id,referencia_banco:ref}};}
+  if(k==='firmar')return {tipo:'firmar',body:{accion:'firmar_cierre',id_cierre:el.dataset.id}};
   return null;
 }

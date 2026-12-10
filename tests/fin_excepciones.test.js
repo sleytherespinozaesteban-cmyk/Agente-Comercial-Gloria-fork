@@ -121,7 +121,7 @@ test('FIN-09: cancelación de un pedido sin facturar libera reserva y deuda; con
   assert.equal(repo.tablas.pagos[0].estado,'CANCELADO');
 });
 
-test('Regla de oro 9: todo evento lleva agente, rol, actor, ID, hora y regla; la bitácora es inmutable; los de fase 3 están declarados',async()=>{
+test('Regla de oro 9: todo evento lleva agente, rol, actor, ID, hora y regla; la bitácora es inmutable; ya no queda ningún evento declarado',async()=>{
   const repo=casoPC4(),h=await entregar340(repo);
   await facturar(repo,h);
   for(const e of repo.tablas.bitacora_eventos.filter(x=>x.evento)){
@@ -129,8 +129,9 @@ test('Regla de oro 9: todo evento lleva agente, rol, actor, ID, hora y regla; la
     assert.ok(e.detalle.regla,`${e.evento} sin regla`);
   }
   await assert.rejects(()=>repo.actualizar('bitacora_eventos',repo.tablas.bitacora_eventos[0].id,{accion:'x'}),/solo lectura/);
-  // MORA_DETECTADA y ALERTA_CAJA se activaron con la Fase 2; quedan declarados los de la Fase 3.
-  assert.equal(EVENTOS_FINANZAS.FACTURA_PROVEEDOR.declarado,true);assert.equal(EVENTOS_FINANZAS.SOLICITUD_GASTO.declarado,true);
-  await assert.rejects(()=>registrarEvento(repo,{evento:'FACTURA_PROVEEDOR',id_pedido:ID}),/declarado para la fase 3/);
+  // La Fase 3 activó los últimos eventos declarados (FACTURA_PROVEEDOR, RECEPCION_ACEPTADA, SOLICITUD_GASTO).
+  assert.deepEqual(Object.entries(EVENTOS_FINANZAS).filter(([,d])=>d.declarado).map(([k])=>k),[]);
+  await registrarEvento(repo,{evento:'FACTURA_PROVEEDOR',id_documento:'FP-1',accion:'x',regla:'FIN-10'});
+  await assert.rejects(()=>registrarEvento(repo,{evento:'NO_EXISTE',id_pedido:ID}),/Evento no reconocido/);
   await assert.rejects(()=>registrarEvento(repo,{evento:'ABONO_RECIBIDO'}),/ID de pedido o de documento/);
 });
