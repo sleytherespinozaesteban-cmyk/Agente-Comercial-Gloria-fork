@@ -71,8 +71,9 @@ test('FIN-05 proceso diario: recordatorio previo, vencido, mora → SUSPENDIDO (
   await revisarCartera(repo,{hoy:'2027-03-16'});
   assert.equal(repo.tablas.casos_finanzas.filter(c=>c.tipo==='MORA_CRITICA').length,1); // no duplica
   await recibirAbono(repo,{...h,monto:24260.8,fecha:'2027-03-16',hoy:'2027-03-16'});
+  // Se reactiva en el mismo cobro, sin esperar al proceso diario.
+  assert.equal(repo.clientes[0].credito_suspendido,false);
   r=await revisarCartera(repo,{hoy:'2027-03-17'});
-  assert.equal(r.mora[0].accion,'REACTIVAR');assert.equal(repo.clientes[0].credito_suspendido,false);
   assert.equal(r.indicadores.dias_cobro_promedio,92);
 });
 

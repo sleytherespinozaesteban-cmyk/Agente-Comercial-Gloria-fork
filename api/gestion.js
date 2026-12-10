@@ -1,3 +1,4 @@
+import {consulta} from '../lib/db.js';
 import { enSimulacion } from '../lib/db.js';
 import {respuesta,errorJson,metodo,falla} from '../lib/http.js';
 import {listarAprobaciones,decidirCredito,decidirDescuento} from '../lib/service.js';
@@ -6,6 +7,7 @@ import {listarAprobaciones,decidirCredito,decidirDescuento} from '../lib/service
 async function atender(req,res){
   try{
     metodo(req,['GET','POST']);
+    await consulta('SELECT public.demo_fin_configurar($1::uuid)',[req.headers['x-demo-session']]);
     let rol=req.method==='GET'?req.query?.rol:req.body?.rol;
     if(rol==='jefatura_finanzas')rol='finanzas';
     if(!['finanzas','jefatura'].includes(rol))falla('Selecciona Jefatura de Finanzas o Jefatura Comercial.');

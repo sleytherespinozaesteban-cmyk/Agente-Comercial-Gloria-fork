@@ -68,7 +68,7 @@ const argumentos={
   caso_demo_egresos:x=>({caja_disponible:x.caja_disponible==null||x.caja_disponible===''?undefined:Number(x.caja_disponible)})
 };
 // Acciones que hace el agente (o Comercial) y no la Jefatura: el actor no es la persona del panel.
-const DEL_AGENTE={promesa_pago:'Agente Comercial',prorroga:'Agente Comercial',conciliar_extracto:'Extracto bancario',
+const DEL_AGENTE={proveedor:'Proveedor',factura_proveedor:'Proveedor',promesa_pago:'Agente Comercial',prorroga:'Agente Comercial',conciliar_extracto:'Extracto bancario',
   orden_compra:'Agente de Planeamiento',recepcion_compra:'Agente de Almacén',pago_previo:'Extracto bancario'};
 
 // Fase 3 incluye las anteriores; si sql/09 aún no se ejecutó, el panel sigue funcionando con la Fase 2 (sin egresos).
