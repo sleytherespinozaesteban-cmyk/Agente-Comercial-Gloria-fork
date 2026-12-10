@@ -2,7 +2,7 @@
 const filas=(h,cab,arr)=>arr.length?`<div class="table-wrap"><table class="data-table"><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${arr.map(f=>`<tr>${f.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="rc-nota">Sin registros.</p>';
 const campo=(n,t,tipo='text')=>`<label class="field">${t}<input name="${n}" type="${tipo}" step="any" required></label>`;
 const lista=(h,n,t,arr,txt)=>`<label class="field">${t}<select name="${n}">${arr.map(x=>`<option value="${h.esc(x.id)}">${h.esc(txt(x))}</option>`).join('')}</select></label>`;
-const form=(h,accion,titulo,campos)=>`<form class="card rc-bloque form-grid" data-compra="${accion}"><h2>${titulo}</h2>${campos}${h.button(titulo,'type="submit"','primary')}</form>`;
+const form=(h,accion,titulo,campos)=>`<form class="card rc-bloque form-grid" data-compra="${accion}"><h2>${titulo}</h2>${campos}<button type="submit" class="btn primary">${titulo}</button></form>`;
 
 export function vistaProveedor(eg,sel,h){
   if(!eg)return '<p class="notice">Cargando. Si no aparece, ejecuta sql/09_finanzas_fase3.sql en Supabase.</p>';
