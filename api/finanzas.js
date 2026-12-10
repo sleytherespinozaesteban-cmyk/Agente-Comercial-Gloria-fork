@@ -1,3 +1,4 @@
+import {registrarProductoProveedor,ordenDesdeCatalogo,facturaDesdeOrden} from '../lib/catalogo.js';
 // Panel de la Jefatura de Finanzas (actor humano externo, no un agente): recibe los casos que exceden la facultad del
 // Agente de Finanzas con el expediente armado, decide, fija los topes, ve el reporte de decisiones y excepciones y puede
 // revertir una decisión del agente. También expone tareas periódicas del agente (abonos sin identificar).
@@ -29,8 +30,8 @@ const acciones={
   conciliar_extracto:x=>conciliarExtracto,
   proyectar_caja:x=>proyectarFlujoCaja,
   // Fase 3
-  proveedor:x=>registrarProveedor,cuenta_proveedor:x=>cambiarCuentaProveedor,orden_compra:x=>emitirOrdenCompra,recepcion_compra:x=>registrarRecepcionCompra,
-  factura_proveedor:x=>registrarFacturaProveedor,aprobar_diferencia:x=>solicitarAprobacionDiferencia,proponer_lote:x=>proponerLotePago,aplicar_pago:x=>aplicarPagoLote,
+  proveedor:x=>registrarProveedor,cuenta_proveedor:x=>cambiarCuentaProveedor,orden_compra:x=>ordenDesdeCatalogo,catalogo:x=>registrarProductoProveedor,recepcion_compra:x=>registrarRecepcionCompra,
+  factura_proveedor:x=>facturaDesdeOrden,aprobar_diferencia:x=>solicitarAprobacionDiferencia,proponer_lote:x=>proponerLotePago,aplicar_pago:x=>aplicarPagoLote,
   gasto:x=>solicitarGasto,contabilizar:x=>contabilizar,preparar_cierre:x=>prepararCierre,firmar_cierre:x=>firmarCierre,indicadores:x=>indicadoresGerenciales,
   analisis_variacion:x=>analisisVariacion,revisar_lineas:x=>revisarLineasCredito,pago_previo:x=>acreditarPagoPrevio,caso_demo_egresos:x=>casoDemoEgresos
 };
@@ -50,7 +51,8 @@ const argumentos={
   // Fase 3: el cuerpo trae solo datos; las fechas y los importes los valida cada regla.
   proveedor:x=>({ruc:texto(x.ruc,11),razon_social:texto(x.razon_social,160),cuenta_bancaria:texto(x.cuenta_bancaria,30)}),
   cuenta_proveedor:x=>({id_proveedor:id(x.id_proveedor,'Proveedor'),cuenta_bancaria:texto(x.cuenta_bancaria,30)}),
-  orden_compra:x=>({id_proveedor:id(x.id_proveedor,'Proveedor'),origen:texto(x.origen,20),descripcion:texto(x.descripcion,200),cantidad:Number(x.cantidad),precio_unitario:Number(x.precio_unitario)}),
+  orden_compra:x=>({id_item:id(x.id_item,'Producto'),origen:texto(x.origen,20),cantidad:Number(x.cantidad)}),
+  catalogo:x=>({id_proveedor:id(x.id_proveedor,'Proveedor'),producto:texto(x.producto,200),precio_unitario:Number(x.precio_unitario)}),
   recepcion_compra:x=>({id_oc:id(x.id_oc,'Orden de compra'),cantidad:Number(x.cantidad),fecha:x.fecha?texto(x.fecha,10):undefined,recibido_por:texto(x.recibido_por,80)}),
   factura_proveedor:x=>({id_proveedor:id(x.id_proveedor,'Proveedor'),id_oc:id(x.id_oc,'Orden de compra'),numero:texto(x.numero,40),cantidad:Number(x.cantidad),precio_unitario:Number(x.precio_unitario),
     fecha:texto(x.fecha,10),vencimiento:texto(x.vencimiento,10),reemplaza:x.reemplaza?id(x.reemplaza,'Factura a reemplazar'):undefined}),
@@ -68,12 +70,13 @@ const argumentos={
   caso_demo_egresos:x=>({caja_disponible:x.caja_disponible==null||x.caja_disponible===''?undefined:Number(x.caja_disponible)})
 };
 // Acciones que hace el agente (o Comercial) y no la Jefatura: el actor no es la persona del panel.
-const DEL_AGENTE={proveedor:'Proveedor',factura_proveedor:'Proveedor',promesa_pago:'Agente Comercial',prorroga:'Agente Comercial',conciliar_extracto:'Extracto bancario',
+const DEL_AGENTE={catalogo:'Proveedor',proveedor:'Proveedor',factura_proveedor:'Proveedor',promesa_pago:'Agente Comercial',prorroga:'Agente Comercial',conciliar_extracto:'Extracto bancario',
   orden_compra:'Agente de Planeamiento',recepcion_compra:'Agente de Almacén',pago_previo:'Extracto bancario'};
 
 // Fase 3 incluye las anteriores; si sql/09 aún no se ejecutó, el panel sigue funcionando con la Fase 2 (sin egresos).
 async function configurar(sesion){
-  try{await consulta('SELECT public.demo_fin3_configurar($1::uuid)',[sesion]);return true;}
+  try{await consulta('SELECT public.demo_fin3_configurar($1::uuid)',[sesion]);
+    await consulta('SELECT public.demo_fin4_configurar($1::uuid)',[sesion]).catch(()=>{}); /* sql/10 */return true;}
   catch(e){if(e.code!=='42883')throw e;await consulta('SELECT public.demo_fin2_configurar($1::uuid)',[sesion]);return false;}
 }
 const panelCompleto=async(repo)=>({...(await panelJefatura(repo)),egresos:await repo.tieneFase3?.()===false?null:await panelEgresos(repo)});
