@@ -95,3 +95,15 @@ test('Prórroga: el agente concede 15 días una vez; la segunda escala y la deci
   const d=await decidirEscalamiento(repo,{id_caso:b.caso.id,decision:'APROBAR',comentario:'Cliente estratégico',actor:'Ana Jefa',hoy:'2027-01-20'});
   assert.equal(d.resultado.vencimiento_nuevo,'2027-02-02');assert.equal(repo.tablas.prorrogas.length,2);
 });
+
+test('Panel de cuentas por cobrar: factura abierta, mora, promesa, prórroga y cobro',async()=>{
+  const {repo,h,cxc}=await conFactura();
+  const {panelCobranza}=await import('../lib/finanzas-fase2.js');
+  let p=await panelCobranza(repo,'2026-12-20');
+  assert.equal(p.filas.length,1);assert.equal(p.filas[0].numero,'FAC-001');assert.equal(p.filas[0].cliente,'La Alameda');
+  assert.equal(p.filas[0].estado,cxc.estado);assert.equal(p.filas[0].dias_mora,0);assert.equal(p.resumen.facturas_abiertas,1);assert.equal(p.resumen.vencido,0);
+  p=await panelCobranza(repo,'2027-01-23'); // 10 días después del vencimiento (13/01/2027)
+  assert.equal(p.filas[0].dias_mora,10);assert.equal(p.filas[0].estado,'VENCIDA');assert.equal(p.resumen.vencido,p.resumen.por_cobrar);
+  await registrarPromesaPago(repo,{id_cxc:cxc.id,fecha:'2027-02-01',hoy:'2027-01-23'});
+  p=await panelCobranza(repo,'2027-01-23');assert.equal(p.filas[0].promesa.fecha,'2027-02-01');
+});

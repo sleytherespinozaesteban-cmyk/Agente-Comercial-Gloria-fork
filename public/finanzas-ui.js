@@ -58,10 +58,23 @@ export function accionFinanzas(el){
 export function vistaAgenteFinanzas(panel,u2,u3){
   if(!panel)return '<div class="card empty">Cargando las operaciones del Agente de Finanzas...</div>';
   const casos=(panel.casos_agente||[]).filter(c=>c.estado!=='RESUELTA');
-  return `${cartera(u2)}${egresos(panel.egresos,u3)}
+  return `${cuentasPorCobrar(panel.cobranza,u2)}${cartera(u2)}${egresos(panel.egresos,u3)}
     <h2 class="section-title">Casos que el agente está resolviendo (${casos.length})</h2>
     <div class="card">${tabla(['Tipo','Motivo','Estado'],casos.map(c=>`<tr><td>${esc(c.tipo)}</td><td>${esc(c.motivo)}</td><td>${esc(c.estado)}</td></tr>`),'Ninguno: lo que excede su facultad está en la Jefatura de Finanzas.')}</div>
     <div class="rc-regla"><b>Decide solo:</b> dentro de los topes que fija la Jefatura de Finanzas. <b>Escala a:</b> Jefatura de Finanzas, con el expediente armado.</div>`;
+}
+
+// Cuentas por cobrar: todas las facturas a clientes con su saldo, mora y promesa. El cobro lo hace el cliente (o llega del banco); aquí solo se ve y se gestiona.
+function cuentasPorCobrar(c,u){
+  if(!c)return '';
+  const f=c.filas,r=c.resumen;
+  const msg=u?.tipo==='promesa'?`<div class="card"><p>Promesa registrada para el ${esc(dia(u.r.promesa?.fecha_promesa))}. No cambia el vencimiento ni la deuda: solo la proyección de caja.</p></div>`
+    :u?.tipo==='prorroga'?`<div class="card"><p>${u.r.caso?`Escaló a la Jefatura de Finanzas: ${esc(u.r.caso.motivo)}`:`Prórroga concedida: nuevo vencimiento ${esc(u.r.vencimiento_nuevo||'')}.`}</p></div>`:'';
+  const estado=x=>x.estado==='COBRADA'?'COBRADA':x.dias_mora>0?`VENCIDA ${x.dias_mora} d`:x.saldo<x.monto?'PARCIAL':'AL DÍA';
+  return `<h2 class="section-title">Cuentas por cobrar</h2>
+    <div class="rc-strip card"><span><b>Por cobrar:</b> ${soles(r.por_cobrar)}</span><span><b>Vencido:</b> ${soles(r.vencido)}</span><span><b>Facturas abiertas:</b> ${r.facturas_abiertas}</span><span><b>Al:</b> ${esc(c.hoy)}</span></div>${msg}
+    <section class="card rc-bloque"><h2>Facturas a clientes (${f.length})</h2>${tabla(['Factura','Cliente','Vence','Total','Saldo','Estado','Promesa de pago',''],f.map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.cliente)}</td><td>${dia(x.vencimiento)}</td><td>${soles(x.monto)}</td><td>${soles(x.saldo)}</td><td>${esc(estado(x))}${Number(x.saldo)>0&&!x.dias_mora?'<br/><small class="footnote">Esperando el pago del cliente</small>':''}</td><td>${x.promesa?`${dia(x.promesa.fecha)}`:'—'}</td><td>${Number(x.saldo)>0?`<button class="btn outline" data-fin-promesa="${esc(x.id)}">Registrar promesa</button> <button class="btn outline" data-fin-prorroga="${esc(x.id)}">Prórroga</button>`:''}</td></tr>`),'Todavía no hay facturas a clientes. Se emiten desde el pedido: «Facturar lo entregado».')}</section>
+    <section class="card rc-bloque"><h2>Abonos por identificar (${c.por_identificar.length})</h2>${tabla(['Referencia','Titular','Monto','Fecha'],c.por_identificar.map(a=>`<tr><td>${esc(a.referencia||'—')}</td><td>${esc(a.titular||'—')}</td><td>${soles(a.monto)}</td><td>${dia(a.fecha)}</td></tr>`),'No hay abonos sin identificar.')}</section>`;
 }
 
 // FIN-05, FIN-06, FIN-07 y FIN-12: cartera, abonos, banco y caja.
@@ -80,6 +93,8 @@ function cartera(u){
   return `<h2 class="section-title">Cartera, banco y caja</h2>${botones}${cuerpo?`<div class="card">${cuerpo}</div>`:''}`;
 }
 export function accionFinanzasFase2(el){
+  if(el.dataset.finPromesa!==undefined){const fch=prompt('¿Para qué fecha promete pagar el cliente? (AAAA-MM-DD)','');if(!fch)return null;return {tipo:'promesa',body:{accion:'promesa_pago',id_cxc:el.dataset.finPromesa,fecha:fch}};}
+  if(el.dataset.finProrroga!==undefined){const d=prompt('¿Cuántos días de prórroga? (el agente concede hasta el tope, una vez por factura)','7');if(!d)return null;const m=prompt('Motivo de la prórroga','');if(!m)return null;return {tipo:'prorroga',body:{accion:'prorroga',id_cxc:el.dataset.finProrroga,dias:d,motivo:m}};}
   if(el.dataset.finCartera!==undefined)return {tipo:'cartera',body:{accion:'revisar_cartera'}};
   if(el.dataset.finCaja!==undefined){const s=prompt('Saldo de caja inicial (vacío = último extracto)','');if(s===null)return null;return {tipo:'caja',body:{accion:'proyectar_caja',saldo_inicial:s}};}
   if(el.dataset.finExtracto!==undefined){const t=prompt('Pega el extracto como JSON: [{"referencia":"OP-1","monto":600,"fecha":"2026-12-07"}]');if(!t)return null;

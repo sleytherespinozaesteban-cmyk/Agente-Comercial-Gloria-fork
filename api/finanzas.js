@@ -6,7 +6,7 @@ import {enSimulacion,consulta} from '../lib/db.js';
 import {respuesta,errorJson,metodo,falla} from '../lib/http.js';
 import {conRepo} from '../lib/recorrido-db.js';
 import {recibirAbono} from '../lib/recorrido.js';
-import {revisarCartera,registrarPromesaPago,solicitarProrroga,conciliarExtracto,proyectarFlujoCaja} from '../lib/finanzas-fase2.js';
+import {panelCobranza,revisarCartera,registrarPromesaPago,solicitarProrroga,conciliarExtracto,proyectarFlujoCaja} from '../lib/finanzas-fase2.js';
 import {registrarProveedor,cambiarCuentaProveedor,emitirOrdenCompra,registrarRecepcionCompra,registrarFacturaProveedor,solicitarAprobacionDiferencia,proponerLotePago,aplicarPagoLote,
   solicitarGasto,contabilizar,prepararCierre,firmarCierre,indicadoresGerenciales,analisisVariacion,revisarLineasCredito,acreditarPagoPrevio,casoDemoEgresos,panelEgresos} from '../lib/finanzas-fase3.js';
 import {panelJefatura,decidirEscalamiento,fijarParametro,revertirDecision,revisarAbonosPorIdentificar,decidirLineaEscalada} from '../lib/finanzas.js';
@@ -84,7 +84,7 @@ async function configurar(sesion){
     await consulta('SELECT public.demo_fin4_configurar($1::uuid)',[sesion]).catch(()=>{}); /* sql/10 */return true;}
   catch(e){if(e.code!=='42883')throw e;await consulta('SELECT public.demo_fin2_configurar($1::uuid)',[sesion]);return false;}
 }
-const panelCompleto=async(repo)=>({...(await panelJefatura(repo)),casos_agente:await repo.listar('casos_finanzas',{responsable:'Agente de Finanzas'}),
+const panelCompleto=async(repo)=>({...(await panelJefatura(repo)),casos_agente:await repo.listar('casos_finanzas',{responsable:'Agente de Finanzas'}),cobranza:await panelCobranza(repo),
   egresos:await repo.tieneFase3?.()===false?null:await panelEgresos(repo)});
 
 async function atender(req,res){
