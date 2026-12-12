@@ -27,7 +27,7 @@ export function vistaProveedor(eg,sel,seccion,h){
   else if(seccion==='prov_ordenes')cuerpo=`<section class="card rc-bloque"><h2>Órdenes de compra que te emitió Gloria</h2>${tabla(['Orden','Detalle','Cantidad','Precio sin IGV','Estado'],oc.map(o=>[h.esc(o.numero),h.esc(o.descripcion),o.cantidad,h.money(o.precio_unitario),h.esc(o.estado)]),'Aún no tienes órdenes de compra.')}</section>`;
   else if(seccion==='prov_facturas'){
     const incid=fac.filter(f=>f.estado==='INCIDENCIA');
-    cuerpo=`<section class="card rc-bloque"><h2>Facturas enviadas</h2>${tabla(['Factura','Orden','Total','Estado','Observación'],fac.map(f=>[h.esc(f.numero),h.esc(oc.find(o=>o.id===f.id_oc)?.numero||'—'),h.money(f.total),h.esc(f.estado),h.esc((f.cotejo?.diferencias||[]).map(d=>d.detalle).join('; '))]),'Aún no enviaste facturas.')}
+    cuerpo=`<section class="card rc-bloque"><h2>Facturas enviadas</h2>${tabla(['Factura','Orden','Total','Estado','Observación','Documento'],fac.map(f=>[h.esc(f.numero),h.esc(oc.find(o=>o.id===f.id_oc)?.numero||'—'),h.money(f.total),h.esc(f.estado),h.esc((f.cotejo?.diferencias||[]).map(d=>d.detalle).join('; ')),h.button('Ver documento',`data-docprov="${h.esc(f.id)}"`,'outline')]),'Aún no enviaste facturas.')}
       ${incid.length?'<div class="notice warn">Tienes facturas en incidencia: no coinciden con la orden o con lo recibido. Envía una factura corregida e indica cuál reemplaza.</div>':''}</section>
     ${oc.length?form(h,'factura_proveedor','Enviar factura',oculto('id_proveedor',p.id,h)+lista(h,'id_oc','Orden de compra',oc,o=>`${o.numero} · ${o.descripcion}`)+campo('numero','Número de factura')+campo('cantidad','Cantidad facturada','number','min="1"')+campo('fecha','Fecha de emisión','date')+campo('vencimiento','Fecha de vencimiento','date')
       +(incid.length?`<label class="field">Corrige a<select name="reemplaza"><option value="">Ninguna</option>${incid.map(f=>`<option value="${h.esc(f.id)}">${h.esc(f.numero)}</option>`).join('')}</select></label>`:''),'Enviar factura')
@@ -66,4 +66,21 @@ export function recepcionCompras(eg,h){
   const abiertas=eg.ordenes.filter(o=>o.estado!=='CERRADA'&&Number(o.recibido||0)<Number(o.cantidad));
   return `<h2 class="section-title">Recepción de compras (segunda vía del cotejo)</h2><div class="rc-grid2"><section class="card rc-bloque"><h2>Órdenes por recibir</h2>${tabla(['Orden','Proveedor','Detalle','Pedido','Recibido'],abiertas.map(o=>[h.esc(o.numero),h.esc(nombre(o.id_proveedor)),h.esc(o.descripcion),o.cantidad,Number(o.recibido||0)]),'No hay órdenes por recibir.')}</section>
     ${abiertas.length?form(h,'recepcion_compra','Registrar recepción',lista(h,'id_oc','Orden',abiertas,o=>`${o.numero} · ${o.descripcion}`)+campo('cantidad','Cantidad recibida','number','min="1"')+campo('recibido_por','Recibido por'),'Registrar recepción'):''}</div>`;
+}
+
+
+// ---------- Documento: factura de proveedor (ventana emergente) ----------
+export function documentoFacturaProveedor(id,eg,h){
+  const f=(eg?.facturas||[]).find(x=>x.id===id);if(!f)return null;
+  const pr=eg.proveedores.find(x=>x.id===f.id_proveedor)||{},oc=eg.ordenes.find(x=>x.id===f.id_oc)||{};
+  const dif=(f.cotejo?.diferencias||[]).map(d=>d.detalle);
+  const html=`<div class="doc-factura">
+    <div class="doc-cab"><div><h3>${h.esc(pr.razon_social||'Proveedor')}</h3><small>RUC: ${h.esc(pr.ruc||'—')} · Documento sintético de demostración</small></div>
+    <div class="doc-num"><b>FACTURA</b><br/><span>${h.esc(f.numero)}</span><br/><small>Emisión: ${h.day(f.fecha)}</small></div></div>
+    <p><b>Cliente:</b> Leche Gloria S.A. · <b>Orden de compra:</b> ${h.esc(oc.numero||'—')} ${oc.descripcion?`(${h.esc(oc.descripcion)})`:''}<br/><b>Vence:</b> ${h.day(f.vencimiento)} · <b>Estado:</b> ${h.esc(f.estado)}</p>
+    ${tabla(['Detalle','Cantidad','Precio sin IGV','Importe'],[[h.esc(oc.descripcion||'—'),f.cantidad,h.money(f.precio_unitario),h.money(f.subtotal)]])}
+    <p style="text-align:right">Subtotal ${h.money(f.subtotal)} · IGV ${h.money(f.igv)} · <b>Total ${h.money(f.total)}</b></p>
+    ${dif.length?`<div class="notice warn"><b>Observación del cotejo:</b> ${h.esc(dif.join('; '))}</div>`:''}
+    <small class="footnote">Documento sintético: no es un comprobante electrónico con validez tributaria.</small></div>`;
+  return {titulo:`Factura ${f.numero}`,html};
 }

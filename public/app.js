@@ -1,7 +1,7 @@
 const $ = (sel,root=document) => root.querySelector(sel);
 const $$ = (sel,root=document) => [...root.querySelectorAll(sel)];
 import {panelJefaturaFinanzas,vistaAgenteFinanzas,accionFinanzas,accionFinanzasFase2,accionFinanzasFase3} from './finanzas-ui.js';
-import {vistaProveedor,ordenesDelArea,solicitudGasto,recepcionCompras} from './proveedor-ui.js';
+import {documentoFacturaProveedor,vistaProveedor,ordenesDelArea,solicitudGasto,recepcionCompras} from './proveedor-ui.js';
 import {pagosCliente,nombresProducto,sinPedido,panelSeguimiento,mensajeCambioEntrega,vistaAlmacen,vistaTransporte,vistaMantenimiento,vistaFinanzas,vistaEvidencia,cambioEntregaJefatura,documento,trackerCliente,vistaSeguimientoPersonal} from './recorrido-ui.js?v=pc4';
 const ESCENARIO=new URLSearchParams(location.search).get('escenario');
 const ES_CASO_PC4=ESCENARIO==='pc4';
@@ -385,6 +385,7 @@ document.addEventListener('click',e=>{const el=e.target.closest('button');if(!el
   }
   if(el.dataset.close!==undefined)return cerrarModal();
   if(el.dataset.modo!==undefined)return setRol(el.dataset.modo);
+  if(el.dataset.docprov!==undefined){const d=documentoFacturaProveedor(el.dataset.docprov,app.panelFinanzas?.egresos,hUI);if(!d)return toast('No se encontró el documento.',true);return modal(d.titulo,d.html,button('Imprimir / guardar PDF','data-imprimir','primary'));}
   if(el.dataset.doc!==undefined){const d=app.recorrido&&documento(el.dataset.doc,el.dataset.id,app.recorrido,app.datos.productos,hUI);if(!d)return toast('No se encontró el documento.',true);return modal(d.titulo,d.html,button('Imprimir / guardar PDF','data-imprimir','primary'));}
   if(el.dataset.imprimir!==undefined)return window.print();
   if(el.dataset.toggleAgentes!==undefined)return $('#subAgentes')?.classList.toggle('abierto');
