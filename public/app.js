@@ -1,7 +1,7 @@
 const $ = (sel,root=document) => root.querySelector(sel);
 const $$ = (sel,root=document) => [...root.querySelectorAll(sel)];
-import {panelJefaturaFinanzas,accionFinanzas,accionFinanzasFase2,accionFinanzasFase3} from './finanzas-ui.js';
-import {vistaProveedor,comprasInternas} from './proveedor-ui.js';
+import {panelJefaturaFinanzas,vistaAgenteFinanzas,accionFinanzas,accionFinanzasFase2,accionFinanzasFase3} from './finanzas-ui.js';
+import {vistaProveedor,ordenesDelArea,solicitudGasto,recepcionCompras} from './proveedor-ui.js';
 import {pagosCliente,nombresProducto,sinPedido,panelSeguimiento,mensajeCambioEntrega,vistaAlmacen,vistaTransporte,vistaMantenimiento,vistaFinanzas,vistaEvidencia,cambioEntregaJefatura,documento,trackerCliente,vistaSeguimientoPersonal} from './recorrido-ui.js?v=pc4';
 const ESCENARIO=new URLSearchParams(location.search).get('escenario');
 const ES_CASO_PC4=ESCENARIO==='pc4';
@@ -23,7 +23,7 @@ const sesionActual=sessionStorage.getItem(DEMO_SESION_KEY)||nuevaSesionId();
 // Vista del CLIENTE (solo el chat y lo suyo) o del PERSONAL de Gloria (agentes, jefatura, finanzas, evidencia). Es un simulador: no hay inicio de sesión.
 const ROL_KEY='gloria_rol_v1';
 const rolInicial=(()=>{try{const r=new URLSearchParams(location.search).get('vista')||sessionStorage.getItem(ROL_KEY);return ['personal','proveedor'].includes(r)?r:'cliente';}catch{return 'cliente';}})();
-const app={sesionId:sesionActual,view:rolInicial==='personal'?'ag_comercial':'chat',rol:rolInicial,clienteId:'CLI-LA-001',cotizacionId:null,conversacionId:null,mensajes:[],datos:null,staff:{finanzas:[],jefatura:[]},panelFinanzas:null,ultimoMotor:null,ultimoProveedor:null,diagnosticoGroq:null,busy:false,recorrido:null,recorridoError:null};
+const app={sesionId:sesionActual,view:rolInicial==='personal'?'ag_comercial':rolInicial==='proveedor'?'prov_datos':'chat',rol:rolInicial,clienteId:'CLI-LA-001',cotizacionId:null,conversacionId:null,mensajes:[],datos:null,staff:{finanzas:[],jefatura:[]},panelFinanzas:null,ultimoMotor:null,ultimoProveedor:null,diagnosticoGroq:null,busy:false,recorrido:null,recorridoError:null};
 const esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const money=x=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(Number(x||0));
 const day=x=>!x?'—':new Date(String(x).slice(0,10)+'T12:00:00Z').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
@@ -81,18 +81,24 @@ async function cargarRecorrido(){
   try{const d=await api('/api/recorrido?id_pedido='+encodeURIComponent(p.id_pedido));app.recorrido=d.seguimiento;app.recorridoError=null;}
   catch(err){app.recorrido=null;app.recorridoError=err.message;}
 }
-const TITULOS_REC={ag_comercial:['📋','Agente Comercial · seguimiento','Vista interna: estado del pedido, indicadores y reglas de control.'],ag_almacen:['📦','Agente de Almacén','Preparación, despacho y control del pedido.'],ag_transporte:['🚚','Agente de Transporte','Entrega al cliente y confirmación de recepción.'],ag_mantenimiento:['🛠','Agente de Mantenimiento','Impacto de paradas en la producción.'],ag_finanzas:['🏦','Agente de Finanzas','Facturación, cuentas por cobrar y conciliación.'],evidencia:['🗂','Evidencia y control del pedido','Qué pasó, quién lo aprobó y cómo cuadran los documentos.']};
+const TITULOS_REC={ag_comercial:['📋','Agente Comercial · seguimiento','Vista interna: estado del pedido, indicadores y reglas de control.'],ag_almacen:['📦','Agente de Almacén','Preparación, despacho y control del pedido.'],ag_transporte:['🚚','Agente de Transporte','Entrega al cliente y confirmación de recepción.'],ag_mantenimiento:['🛠','Agente de Mantenimiento','Impacto de paradas en la producción.'],ag_finanzas:['🏦','Agente de Finanzas','Opera Finanzas: factura, aplica cobros, cartera, banco, caja, proveedores, pagos y contabilidad. Lo que excede su facultad lo escala a la Jefatura de Finanzas.'],evidencia:['🗂','Evidencia y control del pedido','Qué pasó, quién lo aprobó y cómo cuadran los documentos.']};
 function avisoRecorrido(){
   if(app.recorridoError)return `<div class="notice error"><strong>No se pudo cargar el recorrido del pedido.</strong> ${esc(app.recorridoError)}<br/><small>Si es la primera vez, comprueba que el administrador ejecutó <code>sql/06_recorrido_postpedido.sql</code> en Supabase.</small></div>`;
   return '<div class="loader"><div class="spin"></div><p>Cargando el recorrido del pedido...</p></div>';
 }
 function recorridoView(v){
-  const n=nombresProducto(app.datos.productos),t=TITULOS_REC[v];
-  if(v==='ag_mantenimiento')return vistaMantenimiento(app.datos,app.recorrido,hUI,n);
-  if(!pedidoActual())return head(...t)+sinPedido(hUI);
-  if(!app.recorrido)return head(...t)+avisoRecorrido();
-  return {ag_comercial:vistaSeguimientoPersonal,ag_almacen:vistaAlmacen,ag_transporte:vistaTransporte,ag_finanzas:vistaFinanzas,evidencia:vistaEvidencia}[v](app.recorrido,hUI,n);
+  const n=nombresProducto(app.datos.productos),t=TITULOS_REC[v],eg=app.panelFinanzas?.egresos;
+  // Lo que cada área hace fuera del pedido (compras, gastos, operaciones de Finanzas) se ve aunque no haya pedido.
+  const extra={ag_almacen:()=>recepcionCompras(eg,hUI),ag_mantenimiento:()=>ordenesDelArea(eg,hUI,'MANTENIMIENTO')+solicitudGasto(eg,hUI),
+    ag_finanzas:()=>vistaAgenteFinanzas(app.panelFinanzas,app.finanzasFase2,app.finanzasFase3)}[v]?.()||'';
+  if(v==='ag_mantenimiento')return vistaMantenimiento(app.datos,app.recorrido,hUI,n)+extra;
+  const sinElPedido=pedidoFinanzas=>head(...t)+(pedidoFinanzas?'<h2 class="section-title">Pedido seleccionado</h2>':'')+(!pedidoActual()?sinPedido(hUI,v==='ag_finanzas'?'No hay un pedido confirmado para este cliente: la facturación y la cuenta por cobrar del pedido aparecerán aquí.':undefined):avisoRecorrido());
+  if(!pedidoActual()||!app.recorrido)return sinElPedido(v==='ag_finanzas')+extra;
+  return {ag_comercial:vistaSeguimientoPersonal,ag_almacen:vistaAlmacen,ag_transporte:vistaTransporte,ag_finanzas:vistaFinanzas,evidencia:vistaEvidencia}[v](app.recorrido,hUI,n)+extra;
 }
+// Datos de Finanzas y compras (/api/finanzas): los usan el Agente de Finanzas, Almacén, Mantenimiento, Plan de producción, la Jefatura y el proveedor.
+const VISTAS_PANEL_FIN=['ag_finanzas','ag_almacen','ag_mantenimiento','produccion'];
+async function cargarPanelFinanzas(){try{app.panelFinanzas=(await api('/api/finanzas')).panel;render();}catch(err){toast(err.message,true);}}
 const MENSAJES_REC={
   preparar:r=>r.completo?'Pedido preparado completo.':`Preparación registrada: faltan ${r.faltante_total} cajas.${r.solicitud?' El agente propuso una entrega parcial y la escaló a Jefatura Comercial.':''}`,
   liberar_calidad:r=>`Calidad liberó ${r.liberadas.reduce((t,x)=>t+x.cajas,0)} cajas de producción el ${day(r.fecha)}.`,
@@ -139,14 +145,15 @@ async function cargar({silencioso=false,recorridoListo=false}={}){
     if(!d.cliente && d.clientes.length)app.clienteId=d.clientes[0].id_cliente;
     if(!recorridoListo)await cargarRecorrido();
     render();
+    if(!app.panelFinanzas&&(app.view.startsWith('prov_')||VISTAS_PANEL_FIN.includes(app.view)))cargarPanelFinanzas();
   }catch(err){
     if(silencioso)toast(err.message,true);
     else $('#workspace').innerHTML=head('⚠️','Configuración pendiente','Conecta Supabase y ejecuta el SQL del proyecto nuevo.')+`<div class="notice warn"><strong>${esc(err.message)}</strong><p>Revisa el archivo <code>README.md</code>, configura <code>DATABASE_URL</code> en Vercel y ejecuta <code>01_esquema.sql</code> y <code>02_datos_demo.sql</code> en Supabase.</p></div>`;
   }
 }
 const VISTAS_CLIENTE=['chat','productos','cotizaciones','pedidos'];
-const vistaInicial=()=>app.rol==='personal'?'ag_comercial':app.rol==='proveedor'?'proveedor':'chat';
-const permitida=v=>app.rol==='proveedor'?v==='proveedor':app.rol==='personal'?!['chat','proveedor'].includes(v):VISTAS_CLIENTE.includes(v);
+const vistaInicial=()=>app.rol==='personal'?'ag_comercial':app.rol==='proveedor'?'prov_datos':'chat';
+const permitida=v=>app.rol==='proveedor'?v.startsWith('prov_'):app.rol==='personal'?v!=='chat'&&!v.startsWith('prov_'):VISTAS_CLIENTE.includes(v);
 function aplicarRol(){
   document.body.classList.toggle('modo-personal',app.rol==='personal');
   document.body.classList.toggle('modo-cliente',app.rol==='cliente');
@@ -163,7 +170,7 @@ async function elegirVista(view){
   if(!permitida(view))view=vistaInicial();
   app.view=view;render();
   if(['finanzas','jefatura'].includes(view))cargarStaff(view);
-  if(view==='proveedor')cargarProveedor();
+  if(view.startsWith('prov_')||VISTAS_PANEL_FIN.includes(view))cargarPanelFinanzas();
   if(necesitaRecorrido()){await cargarRecorrido();render();}
 }
 function cambiarCliente(id){app.clienteId=id;app.cotizacionId=null;app.conversacionId=null;app.mensajes=[];app.view=vistaInicial();cargar();}
@@ -180,7 +187,7 @@ function menu(){
 }
 function render(){menu();if(!app.datos)return;
   const v=app.view;
-  $('#workspace').innerHTML=selectorEscenario()+(v==='chat'?chatView():v==='clientes'?clientesView():v==='productos'?productosView():v==='cotizaciones'?cotizacionesView():v==='pedidos'?pedidosView():v==='stock'?stockView():v==='produccion'?produccionView():v==='proveedor'?vistaProveedor(app.panelFinanzas?.egresos,app.proveedorId,hUI):v==='finanzas'?staffView(v)+comprasInternas(app.panelFinanzas?.egresos,hUI):v==='jefatura'?staffView(v):VISTAS_REC.includes(v)?recorridoView(v):chatView());
+  $('#workspace').innerHTML=selectorEscenario()+(v==='chat'?chatView():v==='clientes'?clientesView():v==='productos'?productosView():v==='cotizaciones'?cotizacionesView():v==='pedidos'?pedidosView():v==='stock'?stockView():v==='produccion'?produccionView()+ordenesDelArea(app.panelFinanzas?.egresos,hUI,'PLANEAMIENTO'):v.startsWith('prov_')?vistaProveedor(app.panelFinanzas?.egresos,app.proveedorId,v,hUI):v==='finanzas'||v==='jefatura'?staffView(v):VISTAS_REC.includes(v)?recorridoView(v):chatView());
   if(v==='chat'){const box=$('.chat-messages');if(box)box.scrollTop=box.scrollHeight;}
 }
 function barCliente(){const c=app.datos.cliente?.cliente;return `<div class="client-bar card"><strong>Cliente:</strong><select id="selectCliente" aria-label="Seleccionar cliente">${app.datos.clientes.map(x=>`<option value="${esc(x.id_cliente)}" ${x.id_cliente===app.clienteId?'selected':''}>${esc(x.razon_social)}</option>`).join('')}</select>${c?`<div class="credit">${Number(c.linea_credito)>0?badge('✓ Crédito aprobado','success'):badge('Sin crédito aprobado','warn')}<small>Línea: ${money(c.linea_credito)} &nbsp; | &nbsp; Plazo: ${c.plazo_credito_dias||0} días</small></div>`:''}</div>`;}
@@ -317,7 +324,7 @@ function staffView(rol){const fin=rol==='finanzas',arr=app.staff[rol];return `${
   <div class="toolbar" style="margin-top:13px">${button('Actualizar solicitudes',`data-actualizar-staff="${rol}"`,'secondary')}</div>
   <h2 class="section-title">Solicitudes recibidas</h2>
   ${!arr.length?'<div class="card empty">No hay solicitudes cargadas o pendientes. Pulsa «Actualizar solicitudes» para revisar.</div>':arr.map(s=>renderSolicitud(s,rol)).join('')}
-  ${fin?panelJefaturaFinanzas(app.panelFinanzas,app.finanzasFase2,app.finanzasFase3):''}
+  ${fin?panelJefaturaFinanzas(app.panelFinanzas):''}
   ${rol==='jefatura'&&app.recorrido?cambioEntregaJefatura(app.recorrido,hUI,nombresProducto(app.datos.productos)):''}`;}
 function renderSolicitud(s,rol){const fin=rol==='finanzas';const pending=fin?['ESCALADA_JEFATURA_FINANZAS','PENDIENTE_FINANZAS'].includes(s.estado):s.estado==='PENDIENTE_JEFATURA';return `<article class="card staff-card" data-staff-card="${esc(s.id_solicitud)}"><div class="staff-meta"><strong>${esc(s.razon_social)}</strong>${badge(s.estado,pending?'warn':s.estado==='OFERTADO'||s.estado==='ACEPTADA_CLIENTE'?'success':'neutral')}</div>
   <p>${fin?`Solicitó crédito: <strong>${money(s.monto_solicitado)}</strong> · ${s.plazo_solicitado} días. Línea actual: ${money(s.linea_credito)}.${s.responsable?` Decide: ${esc(s.responsable)}.`:''}${s.regla?` <span class="footnote">${esc(s.regla)}</span>`:''}`:`Descuento solicitado: <strong>${s.solicitado_pct}%</strong> · ${esc(s.producto_nombre)} · ${s.cantidad} cajas. Margen mínimo: ${s.margen_minimo}%.`}</p>
@@ -336,7 +343,6 @@ function formEntrega(){const q=quote();if(!q)return toast('Primero prepara una c
   <form id="modalCustomDelivery" class="form-grid" style="margin-top:14px"><label class="field">Primera entrega (cajas)<input type="number" name="cantidad1" min="1" max="${q.cantidad}" value="${primero}" required /></label><label class="field">Fecha primera entrega<input type="date" name="fecha1" value="${f1}" min="${hoy}" required /></label><label class="field">Segunda entrega (cajas)<input type="number" name="cantidad2" min="0" max="${q.cantidad}" value="${segundo}" required /></label><label class="field">Fecha segunda entrega<input type="date" name="fecha2" value="${dp||f1}" min="${hoy}" required /></label><button type="submit" class="btn">Validar fechas y proponer</button></form><p class="footnote">Las fechas se proponen, no se prometen automáticamente. La liberación QM y la logística son condiciones posteriores.</p>`);}
 function formCredito(){const previo=Number(app.datos?.cliente?.cliente?.linea_credito||0);const sugerido=previo>0?previo+5000:3000;modal('Solicitar línea de crédito a Finanzas',`<p>Cliente seleccionado: <strong>${esc(nombreCliente())}</strong>. Línea actual: <strong>${money(previo)}</strong>; el importe solicitado representa la nueva línea total, no un adicional.</p><form id="modalCredit" class="form-grid"><label class="field">Línea total solicitada (S/)<input name="monto" type="number" min="1" step="100" value="${sugerido}" required /></label><label class="field">Plazo (días)<select name="plazo"><option value="15">15 días</option><option value="30" selected>30 días</option><option value="45">45 días</option></select></label><button type="submit" class="btn">Enviar a Finanzas</button></form><p class="footnote">El Agente de Finanzas decide dentro de su facultad (línea nueva hasta S/ 50 000 y 45 días; ampliación hasta +30 %) o escala a la Jefatura de Finanzas; después responde el cliente.</p>`);}
 function formCliente(){modal('Registrar cliente nuevo',`<p>Solo mayoristas o distribuidores. Ejemplo con datos ficticios.</p><form id="modalClient" class="form-grid"><label class="field wide">Razón social<input name="razon_social" required maxlength="120" placeholder="Distribuidora Ejemplo S.A.C."/></label><label class="field">RUC de prueba<input name="ruc" required pattern="[0-9]{11}" maxlength="11" placeholder="20600000004"/></label><label class="field">Segmento<select name="segmento"><option value="MAYORISTA">Mayorista</option><option value="DISTRIBUIDOR">Distribuidor</option></select></label><label class="field">Contacto<input name="contacto" required placeholder="Persona encargada"/></label><label class="field">Celular<input name="celular" required placeholder="900000404"/></label><label class="field wide">Correo<input name="correo" type="email" required placeholder="contacto@ejemplo.invalid"/></label><label class="field wide">Dirección<input name="direccion" required placeholder="Av. Ejemplo 123"/></label><label class="field">Distrito<input name="distrito" required placeholder="Ate"/></label><button class="btn" type="submit">Guardar cliente</button></form>`);}
-async function cargarProveedor(){try{app.panelFinanzas=(await api('/api/finanzas')).panel;render();}catch(err){toast(err.message,true);}}
 document.addEventListener('submit',e=>{const f=e.target.closest('[data-compra]');if(!f)return;e.preventDefault();run(async()=>{const r=await api('/api/finanzas',{method:'POST',body:{accion:f.dataset.compra,...Object.fromEntries(new FormData(f))}});app.panelFinanzas=r.panel;toast('Registrado en la bitácora.');render();});});
 document.addEventListener('change',e=>{if(e.target.id==='selectProveedor'){app.proveedorId=e.target.value;render();}});
 async function cargarStaff(rol){try{const a=await api('/api/gestion?rol='+rol);app.staff[rol]=a.solicitudes;if(rol==='finanzas'){try{app.panelFinanzas=(await api('/api/finanzas')).panel;}catch(e){app.panelFinanzas=null;}}render();}catch(err){toast(err.message,true);app.staff[rol]=[];render();}}

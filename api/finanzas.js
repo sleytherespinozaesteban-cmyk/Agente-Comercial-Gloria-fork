@@ -69,9 +69,14 @@ const argumentos={
   pago_previo:x=>({id_pedido:id(x.id_pedido,'Pedido'),monto:Number(x.monto),referencia:texto(x.referencia,120),titular:texto(x.titular,120)}),
   caso_demo_egresos:x=>({caja_disponible:x.caja_disponible==null||x.caja_disponible===''?undefined:Number(x.caja_disponible)})
 };
-// Acciones que hace el agente (o Comercial) y no la Jefatura: el actor no es la persona del panel.
-const DEL_AGENTE={catalogo:'Proveedor',proveedor:'Proveedor',factura_proveedor:'Proveedor',promesa_pago:'Agente Comercial',prorroga:'Agente Comercial',conciliar_extracto:'Extracto bancario',
-  orden_compra:'Agente de Planeamiento',recepcion_compra:'Agente de Almacén',pago_previo:'Extracto bancario'};
+// Quién actúa en cada acción. Lo fija el servidor, no el navegador. La Jefatura de Finanzas (persona) SOLO decide casos escalados,
+// líneas escaladas, topes, reversiones y la firma del cierre; todo lo operativo lo hace el Agente de Finanzas u otra área.
+const JEFATURA_DECIDE=new Set(['decidir_caso','decidir_linea','fijar_parametro','revertir','firmar_cierre']);
+const ACTOR={catalogo:'Proveedor',factura_proveedor:'Proveedor',promesa_pago:'Agente Comercial',prorroga:'Agente Comercial',conciliar_extracto:'Extracto bancario',
+  recepcion_compra:'Agente de Almacén',pago_previo:'Extracto bancario',abono_banco:'Extracto bancario',gasto:'Agente de Mantenimiento'};
+const actorDe=(accion,body)=>JEFATURA_DECIDE.has(accion)?JEFA
+  :accion==='orden_compra'?(body.origen==='MANTENIMIENTO'?'Agente de Mantenimiento':'Agente de Planeamiento')
+  :ACTOR[accion]||'Agente de Finanzas';
 
 // Fase 3 incluye las anteriores; si sql/09 aún no se ejecutó, el panel sigue funcionando con la Fase 2 (sin egresos).
 async function configurar(sesion){
@@ -79,7 +84,8 @@ async function configurar(sesion){
     await consulta('SELECT public.demo_fin4_configurar($1::uuid)',[sesion]).catch(()=>{}); /* sql/10 */return true;}
   catch(e){if(e.code!=='42883')throw e;await consulta('SELECT public.demo_fin2_configurar($1::uuid)',[sesion]);return false;}
 }
-const panelCompleto=async(repo)=>({...(await panelJefatura(repo)),egresos:await repo.tieneFase3?.()===false?null:await panelEgresos(repo)});
+const panelCompleto=async(repo)=>({...(await panelJefatura(repo)),casos_agente:await repo.listar('casos_finanzas',{responsable:'Agente de Finanzas'}),
+  egresos:await repo.tieneFase3?.()===false?null:await panelEgresos(repo)});
 
 async function atender(req,res){
   try{
@@ -88,7 +94,7 @@ async function atender(req,res){
     if(req.method==='GET')return respuesta(res,200,{ok:true,panel:await conRepo(panelCompleto,{lectura:true})});
     const accion=req.body?.accion;
     if(!Object.hasOwn(acciones,accion))falla('Acción no reconocida.');
-    const args={...argumentos[accion](req.body||{}),actor:DEL_AGENTE[accion]||JEFA};
+    const args={...argumentos[accion](req.body||{}),actor:actorDe(accion,req.body||{})};
     const resultado=await conRepo(repo=>acciones[accion]()(repo,args));
     respuesta(res,200,{ok:true,resultado,panel:await conRepo(panelCompleto,{lectura:true})});
   }catch(err){errorJson(res,err);}

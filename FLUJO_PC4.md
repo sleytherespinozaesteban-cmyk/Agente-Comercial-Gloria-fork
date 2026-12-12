@@ -291,3 +291,16 @@ El botón «Caso demo de egresos (S13)» del panel de la Jefatura de Finanzas re
 
 ### Pruebas
 `tests/fin_egresos.test.js` (FIN-10, 11, 15 y su efecto en FIN-12 y FIN-07, con el ejemplo de S13) y `tests/fin_contable.test.js` (FIN-13, 14, la revisión periódica y la compuerta; con los números de Ferreycorp y Alicorp de S14).
+
+## 12. Pantallas: quién hace qué (separación de funciones)
+
+| Pantalla | Actor | Qué hace ahí |
+|---|---|---|
+| Agentes → **Agente de Finanzas** | Agente (opera) | Factura y concilia el pedido; revisa cartera y abonos; proyecta caja; concilia el banco; **maestro de proveedores** (alta y cambio de cuenta); facturas de proveedor en incidencia; propone y aplica lotes de pago; contabiliza, prepara el cierre e indicadores. Funciona aunque no haya un pedido seleccionado. |
+| **Jefatura de Finanzas** (pestaña) | Persona (decide) | Solicitudes de crédito y casos escalados por el agente; **firma** del cierre; topes; supervisión de las decisiones del agente (solo lectura) y reversión de una NC. No ejecuta operaciones del agente. |
+| Agentes → Agente de Almacén | Almacén | Además del pedido: **recepción de compras** (segunda vía del cotejo). |
+| Agentes → Agente de Mantenimiento | Mantenimiento | Órdenes de compra de repuestos y **solicitudes de gasto** (FIN-15). |
+| Plan de producción | Planeamiento | Órdenes de compra de insumos desde el catálogo del proveedor. |
+| Vista **Proveedor** | Proveedor | Secciones separadas: Mis datos, Mi catálogo, Órdenes de compra, Mis facturas (enviar o corregir) y Mis pagos. **No se da de alta ni cambia su cuenta bancaria**: eso lo hace Finanzas y el primer pago a una cuenta sin verificar lo autoriza la Jefatura. |
+
+El servidor fija el actor de cada acción en `api/finanzas.js`: la Jefatura de Finanzas solo firma `decidir_caso`, `decidir_linea`, `fijar_parametro`, `revertir` y `firmar_cierre`; lo demás queda en la bitácora como Agente de Finanzas o como el área que lo hizo.

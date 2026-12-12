@@ -137,7 +137,7 @@ export function vistaFinanzas(rec,h,n){
   <section class="card rc-bloque"><h2>Cuentas por cobrar</h2>${rec.cuentas_por_cobrar.length?`<div class="table-wrap"><table class="data-table"><thead><tr><th>Monto</th><th>Vence</th><th>Saldo</th><th>Estado</th><th>Cobro</th></tr></thead><tbody>${rec.cuentas_por_cobrar.map(x=>`<tr><td>${h.money(x.monto)}</td><td>${h.day(x.vencimiento)}</td><td>${h.money(x.saldo)}</td><td>${h.badge(x.estado==='COBRADA'?'Cobrada':x.estado==='PARCIAL'?'Parcial':'Pendiente',x.estado==='COBRADA'?'success':'warn')}</td><td>${x.saldo>0?'Esperando el pago del cliente':'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty">Las cuentas por cobrar nacen al emitir cada factura.</div>'}
   <small class="rc-nota">Cobros simulados: no se mueve dinero real. En un pedido a crédito, lo cobrado libera la deuda vigente del cliente.</small></section></div>
   ${c?conciliacionTabla(c,h,n):''}
-  <div class="rc-regla"><b>Decide solo:</b> facturar lo entregado si todo concilia. <b>Escala a:</b> Finanzas ante discrepancias entre pedido, guía y factura.</div>`;
+  <div class="rc-regla"><b>Decide solo:</b> facturar lo entregado si todo concilia y aplicar lo que el cliente paga. <b>Escala a:</b> Jefatura de Finanzas ante discrepancias fuera de su facultad.</div>`;
 }
 
 function conciliacionTabla(c,h,n){
