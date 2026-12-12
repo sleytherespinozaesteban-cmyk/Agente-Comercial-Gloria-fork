@@ -107,3 +107,13 @@ test('Panel de cuentas por cobrar: factura abierta, mora, promesa, prórroga y c
   await registrarPromesaPago(repo,{id_cxc:cxc.id,fecha:'2027-02-01',hoy:'2027-01-23'});
   p=await panelCobranza(repo,'2027-01-23');assert.equal(p.filas[0].promesa.fecha,'2027-02-01');
 });
+
+test('Panel de cuentas por cobrar: avisa el cobro que registró el cliente',async()=>{
+  const {repo,h,cxc}=await conFactura();
+  const {panelCobranza}=await import('../lib/finanzas-fase2.js');
+  assert.equal((await panelCobranza(repo,'2027-01-01')).cobros.length,0);
+  await recibirAbono(repo,{...h,monto:1000,referencia:'OP-1',fecha:'2026-12-20'});
+  const p=await panelCobranza(repo,'2027-01-01');
+  assert.equal(p.cobros.length,1);assert.equal(p.cobros[0].factura,'FAC-001');assert.equal(p.cobros[0].monto,1000);
+  assert.equal(p.cobros[0].cliente,'La Alameda');assert.equal(p.cobros[0].cobrada,false);assert.equal(p.cobros[0].saldo,cxc.saldo-1000);
+});
